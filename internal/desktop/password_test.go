@@ -35,7 +35,7 @@ func passwordController(t *testing.T) *controller {
 	spawner := app.World.NewSpawner1[htmlui.Surface]()
 	owner := spawner.Spawn(surface)
 	c := &controller{app: app, nodes: make(map[string]htmlui.Node), finished: make(chan outcome, 1), menuFinished: make(chan menuOutcome, 1), passwordRequests: make(chan passwordRequest, 1), idle: true}
-	for _, id := range []string{"main-view", "extraction-view", "extraction-title", "extraction-progress", "extraction-cancel", "choose", "password", "password-dialog", "password-file", "password-message", "password-confirm", "password-cancel", "error-dialog", "error-message", "error-confirm", "state", "filename", "detail", "destination", "cancel", "open", "history", "install", "uninstall", "menu-status"} {
+	for _, id := range []string{"main-view", "extraction-view", "extraction-progress", "extraction-cancel", "choose", "password", "password-dialog", "password-file", "password-message", "password-confirm", "password-cancel", "error-dialog", "error-message", "error-confirm", "state", "filename", "detail", "destination", "cancel", "open", "history", "install", "uninstall", "menu-status"} {
 		node, ok := htmlui.NodeByID(app.World, owner, id)
 		if !ok {
 			t.Fatalf("missing node %s", id)

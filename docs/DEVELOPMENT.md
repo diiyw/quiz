@@ -40,7 +40,7 @@ python3 scripts/check-package.py --os linux
 
 界面使用内嵌的 `assets/QuizUI.ttf`，由 Onix 固定版本附带的 Noto Sans SC 裁剪而来。它覆盖界面文案、ASCII 和常用标点，避免首屏因中文缺字而扫描所有系统字体；用户文件名中其他字符仍由系统字体补全。字体仅在打开窗口时加载，`--headless`、`--version` 和 `--licenses` 不解析字体。
 
-固定版 Onix 的文字构造器和默认主题还会额外加载系统默认字体。`scripts/engine_patch.py` 在临时模块副本中将引擎默认字体改为同一份内嵌字体，避免 Windows 首帧等待无用的系统字体读取、解析。`build.py` 和 `go.py` 自动应用此修正，不修改 Go 模块缓存或仓库的 `go.mod`；升级引擎时若补丁不再匹配，会停止构建并提示检查。桌面开发请使用上述 `go.py` 命令，直接执行 `go build` 不包含这项修正。
+固定版 Onix 的文字构造器和默认主题会加载系统默认字体。`scripts/engine_patch.py` 在临时模块副本中让引擎也使用内嵌字体。`build.py` 和 `go.py` 会应用这项优化。Windows 发布版直接加载 EXE 中对应尺寸的窗口图标，省去启动时解码 PNG 的开销。升级引擎时若字体补丁无法匹配，构建会提示检查。
 
 `--check-ui-font` 会让引擎的系统默认字体加载函数直接报错，用于验证整个桌面测试流程未重新引入该调用。发布前可在 Windows 桌面会话中测试实际 EXE 从进程创建到首帧可见的耗时（默认测三次）：
 

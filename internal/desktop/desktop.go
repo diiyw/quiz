@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/diiyw/quiz/assets"
 	"github.com/diiyw/quiz/internal/cli"
 	"github.com/diiyw/quiz/internal/extract"
 	"github.com/diiyw/quiz/internal/integration"
@@ -20,7 +19,6 @@ import (
 	"github.com/onix-engine/onix/input"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/onix-engine/onix/window"
-	windowpng "github.com/onix-engine/onix/window/codec/png"
 	_ "github.com/onix-engine/onix/window/filedialog"
 )
 
@@ -35,6 +33,11 @@ type menuOutcome struct {
 	err     error
 	message string
 }
+
+const (
+	extractionWidth  = 460
+	extractionHeight = 204
+)
 
 type controller struct {
 	app              *onix.App
@@ -57,8 +60,7 @@ type controller struct {
 	menuBusy         bool
 	closing          bool
 	idle             bool
-	exitOnSuccess    bool
-	batchFailed      bool
+	extractionOnly   bool
 	errorVisible     bool
 	errorMessages    []string
 }
@@ -70,19 +72,21 @@ func Run(request cli.Request) error {
 	}
 	app := onix.NewApp()
 	app.SetRenderMode(onix.RenderOnDemand)
-	app.SetIdleEnabled(true)
 	if err := app.InstallSystems[onix.UIHTML](); err != nil {
 		return err
 	}
-	if request.Extract && len(request.Files) > 0 {
-		app.SetWindowSize(460, 220)
+	extractionOnly := request.Extract && len(request.Files) > 0
+	if extractionOnly {
+		options := window.DefaultOptions()
+		options.Resizable = false
+		app.SetWindowOptions(options)
+		app.SetWindowSize(extractionWidth, extractionHeight)
 		app.SetWindowTitle("解压中")
 	} else {
 		app.SetWindowSize(600, 244)
 		app.SetWindowTitle("Quiz · 解压工具")
 	}
-	app.Context.SetIconDecoder(windowpng.Decoder{})
-	if err := app.SetWindowIcon(assets.IconPNG); err != nil {
+	if err := setWindowIcon(app.Context); err != nil {
 		app.Destroy()
 		return fmt.Errorf("设置应用图标：%w", err)
 	}
@@ -90,15 +94,15 @@ func Run(request cli.Request) error {
 	surface.Font = font
 	spawner := app.World.NewSpawner1[htmlui.Surface]()
 	owner := spawner.Spawn(surface)
-	c := &controller{app: app, nodes: make(map[string]htmlui.Node), finished: make(chan outcome, 1), menuFinished: make(chan menuOutcome, 1), passwordRequests: make(chan passwordRequest, 1), options: request.Options, idle: true}
-	c.exitOnSuccess = request.Extract && len(request.Files) > 0
+	c := &controller{app: app, nodes: make(map[string]htmlui.Node), finished: make(chan outcome, 1), menuFinished: make(chan menuOutcome, 1), passwordRequests: make(chan passwordRequest, 1), options: request.Options, idle: len(request.Files) == 0, extractionOnly: extractionOnly}
+	app.SetIdleEnabled(c.idle)
 	defer func() {
 		if c.cancel != nil {
 			c.cancel()
 		}
 		c.workers.Wait()
 	}()
-	for _, id := range []string{"main-view", "extraction-view", "extraction-title", "extraction-progress", "extraction-cancel", "choose", "password", "password-dialog", "password-file", "password-message", "password-confirm", "password-cancel", "error-dialog", "error-message", "error-confirm", "state", "filename", "detail", "destination", "cancel", "open", "history", "install", "uninstall", "menu-status"} {
+	for _, id := range []string{"main-view", "extraction-view", "extraction-progress", "extraction-cancel", "choose", "password", "password-dialog", "password-file", "password-message", "password-confirm", "password-cancel", "error-dialog", "error-message", "error-confirm", "state", "filename", "detail", "destination", "cancel", "open", "history", "install", "uninstall", "menu-status"} {
 		node, ok := htmlui.NodeByID(app.World, owner, id)
 		if !ok {
 			app.Destroy()
@@ -108,7 +112,7 @@ func Run(request cli.Request) error {
 	}
 	c.configureView()
 	app.OnFilesDropped(func(_, _ float64, files []string) {
-		if !c.exitOnSuccess && !c.closing && c.pendingPassword == nil && !c.errorVisible {
+		if !c.extractionOnly && !c.closing && c.pendingPassword == nil && !c.errorVisible {
 			c.enqueue(files)
 		}
 	})
@@ -140,23 +144,35 @@ func Run(request cli.Request) error {
 			event.Consume()
 		}
 	})
-	if err := app.AddSystem(onix.StageUpdate, ecs.SystemConfig{Name: "quiz_events", System: func(*ecs.SystemContext) error { c.update(); return nil }}); err != nil {
+	// Let the first frame present before starting the archive worker.
+	files := request.Files
+	firstFrame := true
+	if err := app.AddSystem(onix.StageUpdate, ecs.SystemConfig{Name: "quiz_events", System: func(*ecs.SystemContext) error {
+		if firstFrame {
+			firstFrame = false
+			return nil
+		}
+		if len(files) != 0 {
+			c.enqueue(files)
+			files = nil
+		}
+		c.update()
+		return nil
+	}}); err != nil {
 		app.Destroy()
 		return err
 	}
-	c.enqueue(request.Files)
 	return app.Run()
 }
 
 func (c *controller) configureView() {
-	c.nodes["main-view"].SetHidden(c.exitOnSuccess)
-	c.nodes["extraction-view"].SetHidden(!c.exitOnSuccess)
+	c.nodes["main-view"].SetHidden(c.extractionOnly)
+	c.nodes["extraction-view"].SetHidden(!c.extractionOnly)
 }
 
 func (c *controller) enqueue(files []string) {
 	for _, file := range files {
 		if !extract.Supported(file) {
-			c.batchFailed = true
 			c.errorMessages = append(c.errorMessages, "不支持的压缩文件："+file)
 			continue
 		}
@@ -181,7 +197,7 @@ func (c *controller) next() {
 		c.busy = false
 		c.disable("cancel", true)
 		c.updateIdle()
-		if c.exitOnSuccess && !c.batchFailed {
+		if c.extractionOnly {
 			c.closing = true
 		}
 		return
@@ -192,19 +208,21 @@ func (c *controller) next() {
 	c.updateIdle()
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
-	c.disable("cancel", false)
-	c.nodes["filename"].SetText(filepath.Base(source))
-	c.nodes["state"].SetAttribute("class", "state")
-	c.nodes["state"].SetText(fmt.Sprintf("正在解压 · 等待 %d 项", len(c.queue)))
-	c.nodes["detail"].SetText("正在读取压缩包…")
-	c.nodes["destination"].SetText("")
 	opts := c.options
-	opts.OnProgress = func(p extract.Progress) {
-		c.progressMu.Lock()
-		c.progress = p
-		c.progressChanged = true
-		c.progressMu.Unlock()
-		c.app.RequestRender()
+	if !c.extractionOnly {
+		c.disable("cancel", false)
+		c.nodes["filename"].SetText(filepath.Base(source))
+		c.nodes["state"].SetAttribute("class", "state")
+		c.nodes["state"].SetText(fmt.Sprintf("正在解压 · 等待 %d 项", len(c.queue)))
+		c.nodes["detail"].SetText("正在读取压缩包…")
+		c.nodes["destination"].SetText("")
+		opts.OnProgress = func(p extract.Progress) {
+			c.progressMu.Lock()
+			c.progress = p
+			c.progressChanged = true
+			c.progressMu.Unlock()
+			c.app.RequestRender()
+		}
 	}
 	c.workers.Add(1)
 	go func() {
@@ -249,7 +267,6 @@ func (c *controller) update() {
 		c.busy = false
 		c.cancel = nil
 		if result.err != nil {
-			c.batchFailed = true
 			label := "解压失败"
 			if errors.Is(result.err, context.Canceled) {
 				label = "已取消"
@@ -315,7 +332,7 @@ func (c *controller) click(id string) {
 				c.nodes["state"].SetText("正在解压")
 			}
 		case "password-cancel":
-			if c.exitOnSuccess {
+			if c.extractionOnly {
 				c.closing = true
 				c.queue = nil
 			}
@@ -342,7 +359,7 @@ func (c *controller) click(id string) {
 		c.enqueue(files)
 	case "cancel", "extraction-cancel":
 		c.queue = nil
-		if c.exitOnSuccess {
+		if c.extractionOnly {
 			c.closing = true
 		}
 		if c.cancel != nil {
@@ -382,19 +399,12 @@ func (c *controller) click(id string) {
 }
 
 func (c *controller) updateIdle() {
-	if c.exitOnSuccess {
-		title := "解压中"
-		if c.closing {
-			title = "正在清理，请稍候"
-		} else if c.pendingPassword != nil {
-			title = "等待密码"
-		} else if !c.busy && c.batchFailed {
-			title = "解压失败"
-		}
-		c.nodes["extraction-title"].SetText(title)
-		c.disable("extraction-cancel", c.closing || c.pendingPassword != nil || c.errorVisible)
+	if c.extractionOnly {
+		dialogVisible := c.pendingPassword != nil || c.errorVisible
+		c.nodes["extraction-view"].SetHidden(dialogVisible)
+		c.disable("extraction-cancel", c.closing || dialogVisible)
 		class := "progress-track"
-		if c.closing || !c.busy || c.pendingPassword != nil || c.errorVisible {
+		if c.closing || dialogVisible {
 			class += " paused"
 		}
 		c.nodes["extraction-progress"].SetAttribute("class", class)

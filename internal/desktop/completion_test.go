@@ -24,7 +24,7 @@ func TestSuccessfulBatchExit(t *testing.T) {
 			// Supply a window context without opening a native window so the
 			// completion path can request closure in this display-free test.
 			c.app.Context = &window.Context{}
-			c.exitOnSuccess = automatic
+			c.extractionOnly = automatic
 			dir := t.TempDir()
 			first := copyArchive(t, dir, "sample.7z", "first.7z")
 			second := copyArchive(t, dir, "sample.7z", "second.7z")
@@ -33,7 +33,7 @@ func TestSuccessfulBatchExit(t *testing.T) {
 				t.Fatal("closed before processing the batch")
 			}
 			pumpPasswordUI(t, c, func() bool { return !c.busy })
-			if c.closing != automatic || c.batchFailed || c.errorVisible {
+			if c.closing != automatic || c.errorVisible {
 				t.Fatal("unexpected completion state")
 			}
 			for _, stem := range []string{"first", "second"} {
@@ -46,13 +46,12 @@ func TestSuccessfulBatchExit(t *testing.T) {
 }
 
 func TestFailedBatchShowsErrorBeforeContinuing(t *testing.T) {
-	c := passwordController(t)
-	c.exitOnSuccess = true
+	c := extractionController(t)
 	dir := t.TempDir()
 	source := copyArchive(t, dir, "sample.7z", "plain.7z")
 	c.enqueue([]string{filepath.Join(dir, "missing.zip"), source})
 	pumpPasswordUI(t, c, func() bool { return c.errorVisible })
-	if !c.batchFailed || c.closing || c.busy || len(c.queue) != 1 {
+	if c.closing || c.busy || len(c.queue) != 1 {
 		t.Fatal("failure did not pause the batch and keep the window open")
 	}
 	if len(c.errorMessages) != 1 || !strings.Contains(c.errorMessages[0], "missing.zip") {
@@ -67,8 +66,11 @@ func TestFailedBatchShowsErrorBeforeContinuing(t *testing.T) {
 	}
 	c.click("error-confirm")
 	pumpPasswordUI(t, c, func() bool { return !c.busy })
-	if c.errorVisible || c.closing || c.lastDestination != filepath.Join(dir, "plain") {
-		t.Fatal("acknowledging the error did not finish the remaining archive")
+	if _, err := os.Stat(filepath.Join(dir, "plain", "hello.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if c.errorVisible || !c.closing {
+		t.Fatal("acknowledging the error did not finish the batch and close")
 	}
 }
 
@@ -100,26 +102,24 @@ func TestLongErrorDialogFitsAndScrolls(t *testing.T) {
 	}
 }
 
-func TestCancellationDoesNotShowErrorOrAutoExit(t *testing.T) {
-	c := passwordController(t)
-	c.exitOnSuccess = true
+func TestCancellationClosesWithoutShowingError(t *testing.T) {
+	c := extractionController(t)
 	c.busy = true
 	c.finished <- outcome{err: context.Canceled}
 	c.update()
-	if c.errorVisible || c.closing || !c.batchFailed {
-		t.Fatal("cancellation showed an error or closed the window")
+	if c.errorVisible || !c.closing {
+		t.Fatal("cancellation did not close without an error")
 	}
 }
 
-func TestUnsupportedFilesDoNotAutoExit(t *testing.T) {
-	c := passwordController(t)
-	c.exitOnSuccess = true
+func TestUnsupportedFilesExitAfterAcknowledgment(t *testing.T) {
+	c := extractionController(t)
 	c.enqueue([]string{"unsupported.txt", "another.png"})
 	if !c.errorVisible || c.closing || len(c.errorMessages) != 2 {
 		t.Fatal("unsupported files did not show errors")
 	}
 	c.click("error-confirm")
-	if c.closing {
-		t.Fatal("failed batch closed after dismissing error")
+	if !c.closing {
+		t.Fatal("failed batch stayed open after dismissing error")
 	}
 }

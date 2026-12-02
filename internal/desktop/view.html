@@ -46,12 +46,11 @@ input { display: block; width: 100%; font-family: sans-serif; font-size: 13px; h
 #password-file { margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #password-message { display: block; margin: 8px 0 6px; font-size: 12px; color: #72766e; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.extraction-view { padding: 24px 8px; }
-#extraction-title { font-size: 18px; font-weight: 600; line-height: 26px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.progress-track { height: 8px; margin-top: 24px; overflow: hidden; border-radius: 4px; background: #e5e8df; }
+.extraction-view { display: flex; align-items: center; gap: 16px; height: 100%; padding: 0 8px; }
+.extraction-view[hidden] { display: none; }
+.progress-track { flex: 1; height: 8px; overflow: hidden; border-radius: 4px; background: #e5e8df; }
 .progress-fill { width: 30%; height: 100%; border-radius: 4px; background: #548061; animation: extracting 1.2s ease-in-out infinite alternate; }
 .progress-track.paused .progress-fill { animation-play-state: paused; }
-.extraction-actions { display: flex; justify-content: flex-end; margin-top: 24px; }
 @keyframes extracting { from { transform: translateX(0%); } to { transform: translateX(233%); } }
 </style></head>
 <body>
@@ -65,9 +64,8 @@ input { display: block; width: 100%; font-family: sans-serif; font-size: 13px; h
 <div class="footer"><div class="feedback"><p id="history"></p><p id="menu-status"></p></div><div class="menu-actions"><button id="install">安装右键菜单</button><button id="uninstall">移除菜单</button></div></div>
 </div>
 <main id="extraction-view" class="extraction-view" hidden>
-  <p id="extraction-title">解压中</p>
-  <div id="extraction-progress" class="progress-track" role="progressbar" aria-labelledby="extraction-title"><div class="progress-fill"></div></div>
-  <div class="extraction-actions"><button id="extraction-cancel">取消</button></div>
+  <div id="extraction-progress" class="progress-track" role="progressbar" aria-label="解压进度"><div class="progress-fill"></div></div>
+  <button id="extraction-cancel">取消</button>
 </main>
 <div id="password-dialog" class="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="password-title" aria-describedby="password-file"><p id="password-title" class="dialog-title">需要密码</p><p id="password-file" class="muted small"></p><label id="password-message" for="password">请输入压缩包密码</label><input id="password" type="password" autocomplete="off"><div class="dialog-actions"><button id="password-cancel">取消</button><button id="password-confirm" class="primary" disabled>继续解压</button></div></div></div>
 <div id="error-dialog" class="modal" hidden><div class="dialog error-dialog" role="alertdialog" aria-modal="true" aria-labelledby="error-title" aria-describedby="error-message"><p id="error-title" class="dialog-title">解压失败</p><div id="error-message"></div><div class="dialog-actions"><button id="error-confirm" class="primary">确定</button></div></div></div>
